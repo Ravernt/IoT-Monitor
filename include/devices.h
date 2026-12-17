@@ -30,5 +30,6 @@ Device *devices_find_or_create(DeviceContainer *container, char *id);
 
 Device *devices_update(DeviceContainer *container, char *data, int data_len);
 void devices_print(Device *device, FILE *output);
+void devices_print_all(DeviceContainer *container);
 
 #endif

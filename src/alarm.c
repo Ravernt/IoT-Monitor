@@ -91,29 +91,34 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 	cJSON_Delete(msg);
 }
 
-void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device)
+void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, DeviceContainer *container)
 {
 	int warnings_detected = 0;
 
-	if (device->temperature >= config->high_temperature_threshold)
+	for (size_t i = 0; i < container->count; i++)
 	{
-		print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
-		send_alarm(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
-		warnings_detected++;
-	}
+		Device *device = &container->devices[i];
 
-	if (device->humidity >= config->high_humidity_threshold)
-	{
-		print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
-		send_alarm(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
-		warnings_detected++;
-	}
+		if (device->temperature >= config->high_temperature_threshold)
+		{
+			print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+			send_alarm(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+			warnings_detected++;
+		}
 
-	if (device->battery <= config->low_battery_threshold)
-	{
-		print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
-		send_alarm(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery);
-		warnings_detected++;
+		if (device->humidity >= config->high_humidity_threshold)
+		{
+			print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+			send_alarm(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+			warnings_detected++;
+		}
+
+		if (device->battery <= config->low_battery_threshold)
+		{
+			print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
+			send_alarm(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery);
+			warnings_detected++;
+		}
 	}
 
 	if (warnings_detected > 0)

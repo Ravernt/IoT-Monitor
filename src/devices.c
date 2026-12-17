@@ -66,14 +66,17 @@ Device *devices_find_or_create(DeviceContainer *container, char *id)
 
 void devices_print(Device *device, FILE *output)
 {
+	if (output == NULL)
+		return;
+
 	time_t currentTime = (time_t)device->timestamp;
 	struct tm *time = localtime(&currentTime);
 
-	output_printf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
-	output_printf(output, "Temperature: %.1lf C\n", device->temperature);
-	output_printf(output, "Humidity:    %.1lf %%\n", device->humidity);
-	output_printf(output, "Battery:     %d %%\n", device->battery);
-	output_printf(output, "\n");
+	fprintf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
+	fprintf(output, "Temperature: %.1lf C\n", device->temperature);
+	fprintf(output, "Humidity:    %.1lf %%\n", device->humidity);
+	fprintf(output, "Battery:     %d %%\n", device->battery);
+	fprintf(output, "\n");
 }
 
 Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
@@ -134,4 +137,28 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 	cJSON_Delete(json);
 
 	return device;
+}
+
+void devices_print_all(DeviceContainer *container)
+{
+	printf("\033[H\033[J");
+	printf("|-----------------------------------------------------------------------|\n");
+	printf("|%-71s|\n", "Device Summary");
+	printf("|-----------------------------------------------------------------------|\n");
+	printf("|%-20s|%-11s|%-8s|%-7s|%-8s|%-12s|\n", "Device", "Temperature", "Humidity", "Battery", "Active", "Last Update");
+	printf("|-----------------------------------------------------------------------|\n");
+	for (size_t i = 0; i < container->count; i++)
+	{
+		int seconds = time(NULL) - container->devices[i].timestamp;
+
+		printf("|%20s|%11.2lf|%8.2lf|%7d|%8s|%7ds ago|\n",
+			   container->devices[i].device_id,
+			   container->devices[i].temperature,
+			   container->devices[i].humidity,
+			   container->devices[i].battery,
+			   seconds < 1 ? "Active" : "Inactive",
+			   seconds);
+	}
+	printf("|-----------------------------------------------------------------------|\n");
+	printf("\n\n");
 }

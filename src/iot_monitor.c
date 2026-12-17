@@ -4,7 +4,7 @@
 #include <signal.h>
 #include <string.h>
 #include <time.h>
-// #include <unistd.h>
+#include <unistd.h>
 #include "devices.h"
 #include "alarm.h"
 #include "config.h"
@@ -55,6 +55,8 @@ void on_disconnect(struct mosquitto *mosq, void *obj, int rc)
 
 void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_message *msg)
 {
+    (void)mosq;
+
     Application *app = ((Application *)obj);
 
     if (app == NULL || msg == NULL || msg->payload == NULL)
@@ -64,9 +66,6 @@ void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_messag
 
     if (device == NULL)
         return;
-
-    devices_print(device, app->output);
-    detect_warnings(mosq, app->config, app->output, device);
 }
 
 int parse_arguments(int argc, char *argv[], Config *config)
@@ -204,9 +203,18 @@ int main(int argc, char *argv[])
 
     loop_started = 1;
 
+    time_t last_update = 0;
+
     while (keep_running)
     {
-        // pause();
+        time_t current_time = time(NULL);
+        if (last_update + 5 < current_time)
+        {
+            devices_print_all(app.container);
+            detect_warnings(mosq, app.config, app.output, app.container);
+        }
+
+        sleep(1);
     }
 
     printf("Stopping...\n");
