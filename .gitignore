@@ -1,0 +1,19 @@
+# Object files
+*.o
+*.a
+*.so
+
+# Debug files
+*.dSYM/
+
+# IDE settings
+.vscode/
+
+# Environment and secrets
+.env
+*.pem
+*.key
+
+# Temporary files
+*.log
+*.tmp

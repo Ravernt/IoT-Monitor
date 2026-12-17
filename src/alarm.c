@@ -1,0 +1,121 @@
+#include <stdio.h>
+#include <cjson/cJSON.h>
+#include <mosquitto.h>
+#include <time.h>
+#include "devices.h"
+#include <string.h>
+#include "output.h"
+#include "config.h"
+
+#define HIGH_TEMPERATURE_THRESHOLD 30
+#define HIGH_HUMIDITY_THRESHOLD 80
+#define LOW_BATTERY_THRESHOLD 20
+
+typedef enum
+{
+	ALARM_HIGH_TEMPERATURE,
+	ALARM_HIGH_HUMIDITY,
+	ALARM_LOW_BATTERY,
+	ALARM_COUNT
+} alarm_type_t;
+
+static const char *alarm_names[] = {
+	"HIGH_TEMPERATURE",
+	"HIGH_HUMIDITY",
+	"LOW_BATTERY"};
+
+static const char *alarm_descriptions[] = {
+	"[WARNING] Device %s temperature is too high (%.2lf C)\n",
+	"[WARNING] Device %s humidity is too high (%.2lf %%)\n",
+	"[WARNING] Device %s battery is low (%.0lf %%)\n"};
+
+void print_warning(FILE *output, int alarm, char *device_id, double value)
+{
+	output_printf(output, alarm_descriptions[alarm], device_id, value);
+}
+
+void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value)
+{
+	cJSON *msg = cJSON_CreateObject();
+
+	cJSON *j_id = cJSON_CreateString(device_id);
+	if (j_id == NULL)
+	{
+		cJSON_Delete(msg);
+		return;
+	}
+
+	cJSON_AddItemToObject(msg, "id", j_id);
+
+	cJSON *j_alarm = cJSON_CreateString(alarm_names[alarm]);
+
+	if (j_alarm == NULL)
+	{
+		cJSON_Delete(msg);
+		return;
+	}
+
+	cJSON_AddItemToObject(msg, "alarm", j_alarm);
+
+	cJSON *j_value = cJSON_CreateNumber(value);
+	if (j_value == NULL)
+	{
+		cJSON_Delete(msg);
+		return;
+	}
+
+	cJSON_AddItemToObject(msg, "value", j_value);
+
+	time_t currentTime = time(NULL);
+	cJSON *j_time = cJSON_CreateNumber(currentTime);
+	if (j_time == NULL)
+	{
+		cJSON_Delete(msg);
+		return;
+	}
+
+	cJSON_AddItemToObject(msg, "timestamp", j_time);
+
+	char *string = cJSON_Print(msg);
+	if (string == NULL)
+	{
+		fprintf(stderr, "Failed to print monitor.\n");
+		return;
+	}
+
+	char topic[256];
+	snprintf(topic, sizeof(topic), "iot/devices/%s/alert", device_id);
+
+	mosquitto_publish(mosq, NULL, topic, sizeof(string), string, 0, false);
+
+	cJSON_Delete(msg);
+}
+
+void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device)
+{
+	int warnings_detected = 0;
+
+	if (device->temperature >= config->high_temperature_threshold)
+	{
+		print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+		send_alarm(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+		warnings_detected++;
+	}
+
+	if (device->humidity >= config->high_humidity_threshold)
+	{
+		print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+		send_alarm(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+		warnings_detected++;
+	}
+
+	if (device->battery <= config->low_battery_threshold)
+	{
+		print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
+		send_alarm(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery);
+		warnings_detected++;
+	}
+
+	if (warnings_detected > 0)
+		output_printf(output, "\n");
+}

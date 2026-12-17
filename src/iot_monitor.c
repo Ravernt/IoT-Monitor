@@ -1,0 +1,235 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <mosquitto.h>
+#include <signal.h>
+#include <string.h>
+#include <time.h>
+// #include <unistd.h>
+#include "devices.h"
+#include "alarm.h"
+#include "config.h"
+
+sig_atomic_t keep_running = 1;
+
+typedef struct
+{
+    DeviceContainer *container;
+    FILE *output;
+    Config *config;
+} Application;
+
+void stop_running(int sig)
+{
+    (void)sig;
+    keep_running = 0;
+}
+
+void on_connect(struct mosquitto *mosq, void *obj, int reason_code)
+{
+    (void)obj;
+
+    if (reason_code != 0)
+    {
+        fprintf(stderr, "Connection failed: %s\n", mosquitto_connack_string(reason_code));
+        return;
+    }
+
+    printf("Connected!\n");
+
+    int rc = mosquitto_subscribe(mosq, NULL, "iot/devices/+/telemetry", 1);
+    if (rc != MOSQ_ERR_SUCCESS)
+    {
+        fprintf(stderr, "Subscription failed: %s\n", mosquitto_strerror(rc));
+        mosquitto_disconnect(mosq);
+    }
+}
+
+void on_disconnect(struct mosquitto *mosq, void *obj, int rc)
+{
+    (void)mosq;
+    (void)obj;
+    (void)rc;
+
+    printf("Disconnected\n");
+}
+
+void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_message *msg)
+{
+    Application *app = ((Application *)obj);
+
+    if (app == NULL || msg == NULL || msg->payload == NULL)
+        return;
+
+    Device *device = devices_update(app->container, (char *)msg->payload, msg->payloadlen);
+
+    if (device == NULL)
+        return;
+
+    devices_print(device, app->output);
+    detect_warnings(mosq, app->config, app->output, device);
+}
+
+int parse_arguments(int argc, char *argv[], Config *config)
+{
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "-h") == 0)
+        {
+            printf("Usage: %s [-H host] [-P port] [-o output_file]\n", argv[0]);
+            return -1;
+        }
+
+        if (i + 1 >= argc)
+        {
+            printf("Missing argument\n");
+            return 1;
+        }
+
+        if (strcmp(argv[i], "-H") == 0)
+        {
+            snprintf(config->host, sizeof(config->host), "%s", argv[++i]);
+        }
+        else if (strcmp(argv[i], "-P") == 0)
+        {
+            char *endptr;
+
+            char *port_arg = argv[++i];
+
+            config->port = strtol(port_arg, &endptr, 10);
+
+            if (port_arg == endptr || *endptr != '\0' || config->port < 1 || config->port > 65535)
+            {
+                fprintf(stderr, "Port argument is not a number\n");
+                return 1;
+            }
+        }
+        else if (strcmp(argv[i], "-o") == 0)
+        {
+            snprintf(config->output_file, sizeof(config->output_file), "%s", argv[++i]);
+        }
+        else
+        {
+            printf("Command line argument '%s' doesn't exist\n", argv[i]);
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+int main(int argc, char *argv[])
+{
+    mosquitto_lib_init();
+    DeviceContainer *device_container = devices_create_container(1);
+
+    if (device_container == NULL)
+    {
+        fprintf(stderr, "Failed to create device container\n");
+        goto cleanup;
+    }
+
+    Config *config = config_create();
+    struct mosquitto *mosq = NULL;
+    Application app = {0};
+    int exit_code = 1;
+    int loop_started = 0;
+
+    if (config_load(config, "builds/iot_monitor.conf") != 0)
+    {
+        fprintf(stderr, "Failed to load config\n");
+        goto cleanup;
+    }
+
+    app.container = device_container;
+    app.config = config;
+
+    int rc = parse_arguments(argc, argv, config);
+    if (rc > 0)
+        goto cleanup;
+    else if (rc < 0)
+    {
+        exit_code = 0;
+        goto cleanup;
+    }
+
+    FILE *output = NULL;
+    if (strcmp(config->output_file, "") != 0)
+    {
+        output = fopen(config->output_file, "a");
+
+        if (output == NULL)
+        {
+            fprintf(stderr, "Failed to open output file");
+            goto cleanup;
+        }
+    }
+
+    app.output = output;
+    mosq = mosquitto_new("test_client", true, &app);
+
+    if (mosq == NULL)
+    {
+        fprintf(stderr, "Failed to create client\n");
+        goto cleanup;
+    }
+
+    mosquitto_connect_callback_set(mosq, on_connect);
+    mosquitto_disconnect_callback_set(mosq, on_disconnect);
+    mosquitto_message_callback_set(mosq, on_message);
+
+    signal(SIGINT, stop_running);
+
+    rc = mosquitto_reconnect_delay_set(mosq, 2, 10, false);
+
+    if (rc != MOSQ_ERR_SUCCESS)
+    {
+        fprintf(stderr, "Failed to configure reconnection: %s\n", mosquitto_strerror(rc));
+        goto cleanup;
+    }
+
+    rc = mosquitto_connect_async(mosq, config->host, config->port, 60);
+    if (rc != MOSQ_ERR_SUCCESS)
+    {
+        fprintf(stderr, "Connection error: %s\n", mosquitto_strerror(rc));
+        goto cleanup;
+    }
+
+    rc = mosquitto_loop_start(mosq);
+
+    if (rc != MOSQ_ERR_SUCCESS)
+    {
+        fprintf(stderr, "Failed to start MQTT loop: %s\n", mosquitto_strerror(rc));
+        goto cleanup;
+    }
+
+    loop_started = 1;
+
+    while (keep_running)
+    {
+        // pause();
+    }
+
+    printf("Stopping...\n");
+    exit_code = 0;
+
+cleanup:
+    if (mosq != NULL)
+    {
+        if (loop_started)
+            mosquitto_loop_stop(mosq, true);
+
+        mosquitto_disconnect(mosq);
+        mosquitto_destroy(mosq);
+    }
+
+    devices_destroy_container(app.container);
+
+    if (app.config != NULL)
+        config_destroy(app.config);
+
+    if (app.output != NULL)
+        fclose(app.output);
+
+    mosquitto_lib_cleanup();
+    return exit_code;
+}
