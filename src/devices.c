@@ -66,17 +66,14 @@ Device *devices_find_or_create(DeviceContainer *container, char *id)
 
 void devices_print(Device *device, FILE *output)
 {
-	if (output == NULL)
-		return;
-
 	time_t currentTime = (time_t)device->timestamp;
 	struct tm *time = localtime(&currentTime);
 
-	fprintf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
-	fprintf(output, "Temperature: %.1lf C\n", device->temperature);
-	fprintf(output, "Humidity:    %.1lf %%\n", device->humidity);
-	fprintf(output, "Battery:     %d %%\n", device->battery);
-	fprintf(output, "\n");
+	output_printf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
+	output_printf(output, "Temperature: %.1lf C\n", device->temperature);
+	output_printf(output, "Humidity:    %.1lf %%\n", device->humidity);
+	output_printf(output, "Battery:     %d %%\n", device->battery);
+	output_printf(output, "\n");
 }
 
 Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
@@ -92,23 +89,34 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 	cJSON *json = cJSON_Parse(data);
 
 	free(data);
-	cJSON *item = NULL;
 
 	if (json == NULL)
+		return NULL;
+
+	cJSON *jdevice_id = cJSON_GetObjectItemCaseSensitive(json, "device_id");
+	cJSON *jtemperature = cJSON_GetObjectItemCaseSensitive(json, "temperature");
+	cJSON *jhumidity = cJSON_GetObjectItemCaseSensitive(json, "humidity");
+	cJSON *jbattery = cJSON_GetObjectItemCaseSensitive(json, "battery");
+	cJSON *jtimestamp = cJSON_GetObjectItemCaseSensitive(json, "timestamp");
+
+	if (!cJSON_IsString(jdevice_id) || !cJSON_IsNumber(jtemperature) || !cJSON_IsNumber(jhumidity) || !cJSON_IsNumber(jbattery) ||
+		!cJSON_IsNumber(jtimestamp))
 	{
 		cJSON_Delete(json);
 		return NULL;
 	}
 
-	item = cJSON_GetObjectItemCaseSensitive(json, "device_id");
+	char *device_id = jdevice_id->valuestring;
+	double temperature = jtemperature->valuedouble;
+	double humidity = jhumidity->valuedouble;
+	int battery = jbattery->valueint;
+	int timestamp = jtimestamp->valueint;
 
-	if (!cJSON_IsString(item))
+	if (strcmp(device_id, "") == 0 || humidity < 0 || humidity > 100 || battery < 0 || battery > 100 || timestamp < 0)
 	{
 		cJSON_Delete(json);
 		return NULL;
 	}
-
-	char *device_id = item->valuestring;
 
 	Device *device = devices_find_or_create(container, device_id);
 
@@ -118,21 +126,10 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 		return NULL;
 	}
 
-	item = cJSON_GetObjectItemCaseSensitive(json, "temperature");
-	if (cJSON_IsNumber(item))
-		device->temperature = item->valuedouble;
-
-	item = cJSON_GetObjectItemCaseSensitive(json, "humidity");
-	if (cJSON_IsNumber(item))
-		device->humidity = item->valuedouble;
-
-	item = cJSON_GetObjectItemCaseSensitive(json, "battery");
-	if (cJSON_IsNumber(item))
-		device->battery = item->valueint;
-
-	item = cJSON_GetObjectItemCaseSensitive(json, "timestamp");
-	if (cJSON_IsNumber(item))
-		device->timestamp = item->valueint;
+	device->temperature = temperature;
+	device->humidity = humidity;
+	device->battery = battery;
+	device->timestamp = timestamp;
 
 	cJSON_Delete(json);
 
@@ -141,17 +138,19 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 
 void devices_print_all(DeviceContainer *container)
 {
-	printf("\033[H\033[J");
-	printf("|-----------------------------------------------------------------------|\n");
-	printf("|%-71s|\n", "Device Summary");
-	printf("|-----------------------------------------------------------------------|\n");
-	printf("|%-20s|%-11s|%-8s|%-7s|%-8s|%-12s|\n", "Device", "Temperature", "Humidity", "Battery", "Active", "Last Update");
-	printf("|-----------------------------------------------------------------------|\n");
+	if (container->count <= 0)
+		return;
+
+	printf("|--------------------------------------------------------------------------|\n");
+	printf("|%-74s|\n", "Device Summary");
+	printf("|--------------------------------------------------------------------------|\n");
+	printf("|%-17s|%-13s|%-10s|%-9s|%-8s|%-12s|\n", "Device", "Temperature", "Humidity", "Battery", "Active", "Last Update");
+	printf("|--------------------------------------------------------------------------|\n");
 	for (size_t i = 0; i < container->count; i++)
 	{
 		int seconds = time(NULL) - container->devices[i].timestamp;
 
-		printf("|%20s|%11.2lf|%8.2lf|%7d|%8s|%7ds ago|\n",
+		printf("|%17s|%13.2lf|%10.2lf|%9d|%8s|%7ds ago|\n",
 			   container->devices[i].device_id,
 			   container->devices[i].temperature,
 			   container->devices[i].humidity,
@@ -159,6 +158,6 @@ void devices_print_all(DeviceContainer *container)
 			   seconds < 1 ? "Active" : "Inactive",
 			   seconds);
 	}
-	printf("|-----------------------------------------------------------------------|\n");
+	printf("|--------------------------------------------------------------------------|\n");
 	printf("\n\n");
 }

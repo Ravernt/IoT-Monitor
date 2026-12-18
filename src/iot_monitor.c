@@ -8,8 +8,10 @@
 #include "devices.h"
 #include "alarm.h"
 #include "config.h"
+#include <pthread.h>
 
 sig_atomic_t keep_running = 1;
+pthread_mutex_t mutex;
 
 typedef struct
 {
@@ -24,20 +26,20 @@ void stop_running(int sig)
     keep_running = 0;
 }
 
-void on_connect(struct mosquitto *mosq, void *obj, int reason_code)
+void on_connect(struct mosquitto *mosq, void *obj, int rc)
 {
     (void)obj;
 
-    if (reason_code != 0)
+    if (rc != 0)
     {
-        fprintf(stderr, "Connection failed: %s\n", mosquitto_connack_string(reason_code));
+        fprintf(stderr, "Connection failed: %s\n", mosquitto_connack_string(rc));
         return;
     }
 
     printf("Connected!\n");
 
-    int rc = mosquitto_subscribe(mosq, NULL, "iot/devices/+/telemetry", 1);
-    if (rc != MOSQ_ERR_SUCCESS)
+    int erc = mosquitto_subscribe(mosq, NULL, "iot/devices/+/telemetry", 0);
+    if (erc != MOSQ_ERR_SUCCESS)
     {
         fprintf(stderr, "Subscription failed: %s\n", mosquitto_strerror(rc));
         mosquitto_disconnect(mosq);
@@ -55,8 +57,7 @@ void on_disconnect(struct mosquitto *mosq, void *obj, int rc)
 
 void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_message *msg)
 {
-    (void)mosq;
-
+    pthread_mutex_lock(&mutex);
     Application *app = ((Application *)obj);
 
     if (app == NULL || msg == NULL || msg->payload == NULL)
@@ -66,6 +67,10 @@ void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_messag
 
     if (device == NULL)
         return;
+
+    devices_print(device, app->output);
+    detect_warnings(mosq, app->config, app->output, device);
+    pthread_mutex_unlock(&mutex);
 }
 
 int parse_arguments(int argc, char *argv[], Config *config)
@@ -133,7 +138,7 @@ int main(int argc, char *argv[])
     int exit_code = 1;
     int loop_started = 0;
 
-    if (config_load(config, "builds/iot_monitor.conf") != 0)
+    if (config_load(config, "config/iot_monitor.conf") != 0)
     {
         fprintf(stderr, "Failed to load config\n");
         goto cleanup;
@@ -202,19 +207,19 @@ int main(int argc, char *argv[])
     }
 
     loop_started = 1;
-
+    pthread_mutex_init(&mutex, NULL);
     time_t last_update = 0;
 
     while (keep_running)
     {
         time_t current_time = time(NULL);
-        if (last_update + 5 < current_time)
+        if (last_update + 10 < current_time)
         {
+            pthread_mutex_lock(&mutex);
             devices_print_all(app.container);
-            detect_warnings(mosq, app.config, app.output, app.container);
+            pthread_mutex_unlock(&mutex);
+            last_update = current_time;
         }
-
-        sleep(1);
     }
 
     printf("Stopping...\n");
@@ -224,7 +229,10 @@ cleanup:
     if (mosq != NULL)
     {
         if (loop_started)
+        {
             mosquitto_loop_stop(mosq, true);
+            pthread_mutex_destroy(&mutex);
+        }
 
         mosquitto_disconnect(mosq);
         mosquitto_destroy(mosq);

@@ -6,6 +6,6 @@
 
 #define ALARM_H
 
-void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, DeviceContainer *container);
+void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device);
 
 #endif
