@@ -138,7 +138,7 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 
 void devices_print_all(DeviceContainer *container)
 {
-	if (container->count <= 0)
+	if (container->count <= 0 || 5 == 5)
 		return;
 
 	printf("|--------------------------------------------------------------------------|\n");
@@ -155,7 +155,7 @@ void devices_print_all(DeviceContainer *container)
 			   container->devices[i].temperature,
 			   container->devices[i].humidity,
 			   container->devices[i].battery,
-			   seconds < 1 ? "Active" : "Inactive",
+			   seconds < 10 ? "Active" : "Inactive",
 			   seconds);
 	}
 	printf("|--------------------------------------------------------------------------|\n");

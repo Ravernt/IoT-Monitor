@@ -61,12 +61,18 @@ void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_messag
     Application *app = ((Application *)obj);
 
     if (app == NULL || msg == NULL || msg->payload == NULL)
+    {
+        pthread_mutex_unlock(&mutex);
         return;
+    }
 
     Device *device = devices_update(app->container, (char *)msg->payload, msg->payloadlen);
 
     if (device == NULL)
+    {
+        pthread_mutex_unlock(&mutex);
         return;
+    }
 
     devices_print(device, app->output);
     detect_warnings(mosq, app->config, app->output, device);
@@ -222,7 +228,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    printf("Stopping...\n");
+    printf("\nStopping...\n");
     exit_code = 0;
 
 cleanup:

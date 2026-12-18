@@ -1,8 +1,7 @@
 
 CC = gcc
 
-CFLAGS = -Wall -Wextra -g -I./src -I./include -I./tests
-LDFLAGS =
+CFLAGS = -Wall -Wextra -Werror -g -I./src -I./include -I./tests
 LDLIBS = -lmosquitto -lcjson
 
 UNITY_DIR = Unity/src
@@ -20,16 +19,14 @@ all: $(TARGET)
 
 $(TARGET): $(SOURCES)
 	mkdir -p builds
-	$(CC) $(CFLAGS) $(SOURCES) $(LDFLAGS) $(LDLIBS) -o $(TARGET)
+	$(CC) $(CFLAGS) $(SOURCES) $(LDLIBS) -o $(TARGET)
 
 tests: $(TEST_TARGET)
 	./$(TEST_TARGET)
 
 $(TEST_TARGET): $(TEST_SOURCES) $(UNITY_SOURCE)
 	mkdir -p builds
-	$(CC) $(TEST_CFLAGS) $(TEST_SOURCES) $(UNITY_SOURCE) $(LDFLAGS) $(LDLIBS) -o $(TEST_TARGET)
+	$(CC) $(TEST_CFLAGS) $(TEST_SOURCES) $(UNITY_SOURCE) $(LDLIBS) -o $(TEST_TARGET)
 
 clean:
 	rm -rf builds
-
-.PHONY: all tests clean

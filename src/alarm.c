@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <cjson/cJSON.h>
 #include <mosquitto.h>
 #include <time.h>
@@ -45,7 +46,7 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 		return;
 	}
 
-	cJSON_AddItemToObject(msg, "id", j_id);
+	cJSON_AddItemToObject(msg, "device_id", j_id);
 
 	cJSON *j_alarm = cJSON_CreateString(alarm_names[alarm]);
 
@@ -55,7 +56,7 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 		return;
 	}
 
-	cJSON_AddItemToObject(msg, "alarm", j_alarm);
+	cJSON_AddItemToObject(msg, "alert", j_alarm);
 
 	cJSON *j_value = cJSON_CreateNumber(value);
 	if (j_value == NULL)
@@ -86,9 +87,13 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 	char topic[256];
 	snprintf(topic, sizeof(topic), "iot/devices/%s/alert", device_id);
 
-	mosquitto_publish(mosq, NULL, topic, sizeof(string), string, 0, false);
+	int rc = mosquitto_publish(mosq, NULL, topic, strlen(string), string, 0, false);
+
+	if (rc != MOSQ_ERR_SUCCESS)
+		fprintf(stderr, "Failed to publish alert: %s\n", mosquitto_strerror(rc));
 
 	cJSON_Delete(msg);
+	free(string);
 }
 
 void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device)
