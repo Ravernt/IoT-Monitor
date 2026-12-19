@@ -169,9 +169,9 @@ A device summary is displayed every 10 seconds, including its activity status an
 
 | Condition | Alert |
 |---|---|
-| Temperature >= 30 °C | `HIGH_TEMPERATURE` |
-| Humidity >= 80% | `HIGH_HUMIDITY` |
-| Battery <= 20% | `LOW_BATTERY` |
+| Temperature > 30 °C | `HIGH_TEMPERATURE` |
+| Humidity > 80% | `HIGH_HUMIDITY` |
+| Battery < 20% | `LOW_BATTERY` |
 
 When a threshold is reached, the application displays a warning and publishes an MQTT alert.
 Thresholds can be changed in the `iot_monitor.conf` file.

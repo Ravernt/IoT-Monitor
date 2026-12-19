@@ -37,14 +37,15 @@ Device *devices_create(DeviceContainer *container, char *id)
 {
 	if (container->capacity <= container->count)
 	{
-		container->capacity++;
+		int new_capacity = container->capacity + 1;
 
-		Device *temp = realloc(container->devices, container->capacity * sizeof(Device));
+		Device *temp = realloc(container->devices, new_capacity * sizeof(Device));
 
 		if (temp == NULL)
 			return NULL;
 
 		container->devices = temp;
+		container->capacity = new_capacity;
 	}
 
 	Device newDevice = {"", 0, 0, 0, 0};
@@ -69,6 +70,9 @@ void devices_print(Device *device, FILE *output)
 	time_t currentTime = (time_t)device->timestamp;
 	struct tm *time = localtime(&currentTime);
 
+	if (time == NULL)
+		return;
+
 	output_printf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
 	output_printf(output, "Temperature: %.1lf C\n", device->temperature);
 	output_printf(output, "Humidity:    %.1lf %%\n", device->humidity);
@@ -78,6 +82,9 @@ void devices_print(Device *device, FILE *output)
 
 Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 {
+	if (data_ptr == NULL || data_len <= 0)
+		return NULL;
+
 	char *data = malloc(data_len + 1);
 
 	if (data == NULL)
@@ -110,7 +117,7 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 	double temperature = jtemperature->valuedouble;
 	double humidity = jhumidity->valuedouble;
 	int battery = jbattery->valueint;
-	int timestamp = jtimestamp->valueint;
+	time_t timestamp = jtimestamp->valueint;
 
 	if (strcmp(device_id, "") == 0 || humidity < 0 || humidity > 100 || battery < 0 || battery > 100 || timestamp < 0)
 	{
@@ -136,28 +143,31 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 	return device;
 }
 
-void devices_print_all(DeviceContainer *container)
+void devices_print_all(DeviceContainer *container, FILE *output)
 {
-	if (container->count <= 0 || 5 == 5)
+	if (container->count <= 0)
 		return;
 
-	printf("|--------------------------------------------------------------------------|\n");
-	printf("|%-74s|\n", "Device Summary");
-	printf("|--------------------------------------------------------------------------|\n");
-	printf("|%-17s|%-13s|%-10s|%-9s|%-8s|%-12s|\n", "Device", "Temperature", "Humidity", "Battery", "Active", "Last Update");
-	printf("|--------------------------------------------------------------------------|\n");
+	output_printf(output, "|--------------------------------------------------------------------------|\n");
+	output_printf(output, "|%-74s|\n", "Device Summary");
+	output_printf(output, "|--------------------------------------------------------------------------|\n");
+	output_printf(output, "|%-17s|%-13s|%-10s|%-9s|%-8s|%-12s|\n", "Device", "Temperature", "Humidity", "Battery", "Active", "Last Update");
+	output_printf(output, "|--------------------------------------------------------------------------|\n");
 	for (size_t i = 0; i < container->count; i++)
 	{
 		int seconds = time(NULL) - container->devices[i].timestamp;
 
-		printf("|%17s|%13.2lf|%10.2lf|%9d|%8s|%7ds ago|\n",
-			   container->devices[i].device_id,
-			   container->devices[i].temperature,
-			   container->devices[i].humidity,
-			   container->devices[i].battery,
-			   seconds < 10 ? "Active" : "Inactive",
-			   seconds);
+		if (seconds < 0)
+			seconds = 0;
+
+		output_printf(output, "|%17s|%13.2lf|%10.2lf|%9d|%8s|%7ds ago|\n",
+					  container->devices[i].device_id,
+					  container->devices[i].temperature,
+					  container->devices[i].humidity,
+					  container->devices[i].battery,
+					  seconds < 10 ? "Active" : "Inactive",
+					  seconds);
 	}
-	printf("|--------------------------------------------------------------------------|\n");
-	printf("\n\n");
+	output_printf(output, "|--------------------------------------------------------------------------|\n");
+	output_printf(output, "\n\n");
 }

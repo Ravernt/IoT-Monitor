@@ -24,6 +24,9 @@ Config *config_create()
 {
 	Config *config = malloc(sizeof(Config));
 
+	if (config == NULL)
+		return NULL;
+
 	strcpy(config->host, "localhost");
 	config->port = 1883;
 	strcpy(config->output_file, "");
@@ -42,6 +45,9 @@ void config_destroy(Config *config)
 
 int config_load(Config *config, const char *path)
 {
+	if (config == NULL || path == NULL)
+		return 1;
+
 	FILE *file = fopen(path, "r");
 
 	if (file == NULL)

@@ -2,4 +2,5 @@ builds/
 .vscode/
 unused/
 instructions/
+logs/
 *.tmp

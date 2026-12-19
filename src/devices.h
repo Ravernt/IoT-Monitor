@@ -12,7 +12,7 @@ typedef struct
 	double temperature;
 	double humidity;
 	int battery;
-	int timestamp;
+	time_t timestamp;
 } Device;
 
 typedef struct
@@ -30,6 +30,6 @@ Device *devices_find_or_create(DeviceContainer *container, char *id);
 
 Device *devices_update(DeviceContainer *container, char *data, int data_len);
 void devices_print(Device *device, FILE *output);
-void devices_print_all(DeviceContainer *container);
+void devices_print_all(DeviceContainer *container, FILE *output);
 
 #endif

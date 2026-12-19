@@ -32,12 +32,21 @@ static const char *alarm_descriptions[] = {
 
 void print_warning(FILE *output, int alarm, char *device_id, double value)
 {
+	if (alarm < 0 || alarm >= ALARM_COUNT)
+		return;
+
 	output_printf(output, alarm_descriptions[alarm], device_id, value);
 }
 
 void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value)
 {
+	if (alarm < 0 || alarm >= ALARM_COUNT)
+		return;
+
 	cJSON *msg = cJSON_CreateObject();
+
+	if (msg == NULL)
+		return;
 
 	cJSON *j_id = cJSON_CreateString(device_id);
 	if (j_id == NULL)
@@ -81,6 +90,7 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 	if (string == NULL)
 	{
 		fprintf(stderr, "Failed to print monitor.\n");
+		cJSON_Delete(msg);
 		return;
 	}
 
@@ -100,21 +110,21 @@ void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Devic
 {
 	int warnings_detected = 0;
 
-	if (device->temperature >= config->high_temperature_threshold)
+	if (device->temperature > config->high_temperature_threshold)
 	{
 		print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
 		send_alarm(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
 		warnings_detected++;
 	}
 
-	if (device->humidity >= config->high_humidity_threshold)
+	if (device->humidity > config->high_humidity_threshold)
 	{
 		print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
 		send_alarm(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
 		warnings_detected++;
 	}
 
-	if (device->battery <= config->low_battery_threshold)
+	if (device->battery < config->low_battery_threshold)
 	{
 		print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
 		send_alarm(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery);

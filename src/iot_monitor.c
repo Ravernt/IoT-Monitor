@@ -89,18 +89,24 @@ int parse_arguments(int argc, char *argv[], Config *config)
             return -1;
         }
 
-        if (i + 1 >= argc)
-        {
-            printf("Missing argument\n");
-            return 1;
-        }
-
         if (strcmp(argv[i], "-H") == 0)
         {
+            if (i + 1 >= argc)
+            {
+                printf("Missing argument\n");
+                return 1;
+            }
+
             snprintf(config->host, sizeof(config->host), "%s", argv[++i]);
         }
         else if (strcmp(argv[i], "-P") == 0)
         {
+            if (i + 1 >= argc)
+            {
+                printf("Missing argument\n");
+                return 1;
+            }
+
             char *endptr;
 
             char *port_arg = argv[++i];
@@ -115,6 +121,12 @@ int parse_arguments(int argc, char *argv[], Config *config)
         }
         else if (strcmp(argv[i], "-o") == 0)
         {
+            if (i + 1 >= argc)
+            {
+                printf("Missing argument\n");
+                return 1;
+            }
+
             snprintf(config->output_file, sizeof(config->output_file), "%s", argv[++i]);
         }
         else
@@ -129,8 +141,17 @@ int parse_arguments(int argc, char *argv[], Config *config)
 
 int main(int argc, char *argv[])
 {
+    DeviceContainer *device_container = NULL;
+    Config *config = NULL;
+    struct mosquitto *mosq = NULL;
+    Application app = {0};
+    FILE *output = NULL;
+    int exit_code = 1;
+    int loop_started = 0;
+    int mutex_initialized = 0;
+
     mosquitto_lib_init();
-    DeviceContainer *device_container = devices_create_container(1);
+    device_container = devices_create_container(1);
 
     if (device_container == NULL)
     {
@@ -138,11 +159,13 @@ int main(int argc, char *argv[])
         goto cleanup;
     }
 
-    Config *config = config_create();
-    struct mosquitto *mosq = NULL;
-    Application app = {0};
-    int exit_code = 1;
-    int loop_started = 0;
+    config = config_create();
+
+    if (config == NULL)
+    {
+        fprintf(stderr, "Failed to create config\n");
+        goto cleanup;
+    }
 
     if (config_load(config, "config/iot_monitor.conf") != 0)
     {
@@ -162,7 +185,6 @@ int main(int argc, char *argv[])
         goto cleanup;
     }
 
-    FILE *output = NULL;
     if (strcmp(config->output_file, "") != 0)
     {
         output = fopen(config->output_file, "a");
@@ -204,6 +226,16 @@ int main(int argc, char *argv[])
         goto cleanup;
     }
 
+    rc = pthread_mutex_init(&mutex, NULL);
+
+    if (rc != 0)
+    {
+        fprintf(stderr, "Failed to initialize mutex\n");
+        goto cleanup;
+    }
+
+    mutex_initialized = 1;
+
     rc = mosquitto_loop_start(mosq);
 
     if (rc != MOSQ_ERR_SUCCESS)
@@ -213,7 +245,7 @@ int main(int argc, char *argv[])
     }
 
     loop_started = 1;
-    pthread_mutex_init(&mutex, NULL);
+
     time_t last_update = 0;
 
     while (keep_running)
@@ -222,10 +254,12 @@ int main(int argc, char *argv[])
         if (last_update + 10 < current_time)
         {
             pthread_mutex_lock(&mutex);
-            devices_print_all(app.container);
+            devices_print_all(app.container, app.output);
             pthread_mutex_unlock(&mutex);
             last_update = current_time;
         }
+
+        sleep(1);
     }
 
     printf("\nStopping...\n");
@@ -234,23 +268,26 @@ int main(int argc, char *argv[])
 cleanup:
     if (mosq != NULL)
     {
+        if (mutex_initialized)
+            pthread_mutex_destroy(&mutex);
+
         if (loop_started)
         {
             mosquitto_loop_stop(mosq, true);
-            pthread_mutex_destroy(&mutex);
         }
 
         mosquitto_disconnect(mosq);
         mosquitto_destroy(mosq);
     }
 
-    devices_destroy_container(app.container);
+    if (device_container != NULL)
+        devices_destroy_container(device_container);
 
-    if (app.config != NULL)
-        config_destroy(app.config);
+    if (config != NULL)
+        config_destroy(config);
 
-    if (app.output != NULL)
-        fclose(app.output);
+    if (output != NULL)
+        fclose(output);
 
     mosquitto_lib_cleanup();
     return exit_code;
