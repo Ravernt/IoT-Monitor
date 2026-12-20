@@ -6,7 +6,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "devices.h"
-#include "alarm.h"
+#include "alert.h"
 #include "config.h"
 #include <pthread.h>
 
@@ -41,7 +41,7 @@ void on_connect(struct mosquitto *mosq, void *obj, int rc)
     int erc = mosquitto_subscribe(mosq, NULL, "iot/devices/+/telemetry", 0);
     if (erc != MOSQ_ERR_SUCCESS)
     {
-        fprintf(stderr, "Subscription failed: %s\n", mosquitto_strerror(rc));
+        fprintf(stderr, "Subscription failed: %s\n", mosquitto_strerror(erc));
         mosquitto_disconnect(mosq);
     }
 }
@@ -55,6 +55,44 @@ void on_disconnect(struct mosquitto *mosq, void *obj, int rc)
     printf("Disconnected\n");
 }
 
+char *get_device_id(char *topic)
+{
+    int slash_count = 0;
+
+    char *current = topic;
+    char *start = NULL;
+    int len = 0;
+
+    while (*current != '\0')
+    {
+        if (*current == '/')
+        {
+            if (slash_count < 2)
+            {
+                slash_count++;
+                if (slash_count == 2)
+                    start = current + 1;
+            }
+            else
+            {
+                break;
+            }
+        }
+        else if (slash_count == 2)
+            len++;
+
+        current++;
+    }
+
+    if (len <= 0)
+        return NULL;
+
+    char *device_id = malloc(len + 1);
+    memcpy(device_id, start, len);
+    device_id[len] = '\0';
+    return device_id;
+}
+
 void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_message *msg)
 {
     pthread_mutex_lock(&mutex);
@@ -66,7 +104,16 @@ void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_messag
         return;
     }
 
-    Device *device = devices_update(app->container, (char *)msg->payload, msg->payloadlen);
+    char *device_id = get_device_id(msg->topic);
+
+    if (device_id == NULL)
+    {
+        pthread_mutex_unlock(&mutex);
+        return;
+    }
+
+    Device *device = devices_update(app->container, (char *)msg->payload, msg->payloadlen, device_id);
+    free(device_id);
 
     if (device == NULL)
     {
@@ -75,7 +122,7 @@ void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto_messag
     }
 
     devices_print(device, app->output);
-    detect_warnings(mosq, app->config, app->output, device);
+    alert_detect_warnings(mosq, app->config, app->output, device);
     pthread_mutex_unlock(&mutex);
 }
 
@@ -93,17 +140,25 @@ int parse_arguments(int argc, char *argv[], Config *config)
         {
             if (i + 1 >= argc)
             {
-                printf("Missing argument\n");
+                fprintf(stderr, "Missing argument\n");
                 return 1;
             }
 
-            snprintf(config->host, sizeof(config->host), "%s", argv[++i]);
+            char *host = argv[++i];
+
+            if (strlen(host) > HOST_MAX_LENGTH)
+            {
+                fprintf(stderr, "Host name is too long\n");
+                return 1;
+            }
+
+            snprintf(config->host, sizeof(config->host), "%s", host);
         }
         else if (strcmp(argv[i], "-P") == 0)
         {
             if (i + 1 >= argc)
             {
-                printf("Missing argument\n");
+                fprintf(stderr, "Missing argument\n");
                 return 1;
             }
 
@@ -111,27 +166,49 @@ int parse_arguments(int argc, char *argv[], Config *config)
 
             char *port_arg = argv[++i];
 
-            config->port = strtol(port_arg, &endptr, 10);
+            if (strlen(port_arg) == 0)
+            {
+                fprintf(stderr, "Port argument can't be empty\n");
+                return 1;
+            }
 
-            if (port_arg == endptr || *endptr != '\0' || config->port < 1 || config->port > 65535)
+            int port = strtol(port_arg, &endptr, 10);
+
+            if (port_arg == endptr || *endptr != '\0' || port < 1 || port > 65535)
             {
                 fprintf(stderr, "Port argument is not a number\n");
                 return 1;
             }
+
+            config->port = port;
         }
         else if (strcmp(argv[i], "-o") == 0)
         {
             if (i + 1 >= argc)
             {
-                printf("Missing argument\n");
+                fprintf(stderr, "Missing argument\n");
                 return 1;
             }
 
-            snprintf(config->output_file, sizeof(config->output_file), "%s", argv[++i]);
+            char *output = argv[++i];
+
+            if (strlen(output) == 0)
+            {
+                fprintf(stderr, "Output file name can't be empty\n");
+                return 1;
+            }
+
+            if (strlen(output) > OUTPUT_MAX_LENGTH)
+            {
+                fprintf(stderr, "Output file name is too long\n");
+                return 1;
+            }
+
+            snprintf(config->output_file, sizeof(config->output_file), "%s", output);
         }
         else
         {
-            printf("Command line argument '%s' doesn't exist\n", argv[i]);
+            fprintf(stderr, "Command line argument '%s' doesn't exist\n", argv[i]);
             return 1;
         }
     }
@@ -191,13 +268,13 @@ int main(int argc, char *argv[])
 
         if (output == NULL)
         {
-            fprintf(stderr, "Failed to open output file");
+            fprintf(stderr, "Failed to open output file\n");
             goto cleanup;
         }
     }
 
     app.output = output;
-    mosq = mosquitto_new("test_client", true, &app);
+    mosq = mosquitto_new("iot-monitor", true, &app);
 
     if (mosq == NULL)
     {
@@ -211,21 +288,6 @@ int main(int argc, char *argv[])
 
     signal(SIGINT, stop_running);
 
-    rc = mosquitto_reconnect_delay_set(mosq, 2, 10, false);
-
-    if (rc != MOSQ_ERR_SUCCESS)
-    {
-        fprintf(stderr, "Failed to configure reconnection: %s\n", mosquitto_strerror(rc));
-        goto cleanup;
-    }
-
-    rc = mosquitto_connect_async(mosq, config->host, config->port, 60);
-    if (rc != MOSQ_ERR_SUCCESS)
-    {
-        fprintf(stderr, "Connection error: %s\n", mosquitto_strerror(rc));
-        goto cleanup;
-    }
-
     rc = pthread_mutex_init(&mutex, NULL);
 
     if (rc != 0)
@@ -235,6 +297,13 @@ int main(int argc, char *argv[])
     }
 
     mutex_initialized = 1;
+
+    rc = mosquitto_connect(mosq, config->host, config->port, 60);
+    if (rc != MOSQ_ERR_SUCCESS)
+    {
+        fprintf(stderr, "Connection error: %s\n", mosquitto_strerror(rc));
+        goto cleanup;
+    }
 
     rc = mosquitto_loop_start(mosq);
 
@@ -268,13 +337,13 @@ int main(int argc, char *argv[])
 cleanup:
     if (mosq != NULL)
     {
-        if (mutex_initialized)
-            pthread_mutex_destroy(&mutex);
-
         if (loop_started)
         {
             mosquitto_loop_stop(mosq, true);
         }
+
+        if (mutex_initialized)
+            pthread_mutex_destroy(&mutex);
 
         mosquitto_disconnect(mosq);
         mosquitto_destroy(mosq);

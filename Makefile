@@ -8,7 +8,7 @@ UNITY_DIR = Unity/src
 UNITY_SOURCE = $(UNITY_DIR)/unity.c
 
 TARGET = builds/iot_monitor
-SOURCES = src/iot_monitor.c src/devices.c src/alarm.c src/output.c src/config.c
+SOURCES = src/iot_monitor.c src/devices.c src/alert.c src/output.c src/config.c
 
 TEST_TARGET = builds/iot_monitor_tests
 TEST_SOURCES = tests/tests.c tests/tests_parse.c tests/tests_telemetry.c src/devices.c src/output.c

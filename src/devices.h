@@ -28,7 +28,7 @@ void devices_destroy_container(DeviceContainer *device);
 Device *devices_create(DeviceContainer *container, char *id);
 Device *devices_find_or_create(DeviceContainer *container, char *id);
 
-Device *devices_update(DeviceContainer *container, char *data, int data_len);
+Device *devices_update(DeviceContainer *container, char *data, int data_len, char *topic_device_id);
 void devices_print(Device *device, FILE *output);
 void devices_print_all(DeviceContainer *container, FILE *output);
 

@@ -138,7 +138,7 @@ iot/devices/+/telemetry
 }
 ```
 
-Incoming messages are validated before updating device information. All fields must be present and have valid data types. Humidity and battery must be between 0 and 100.
+Incoming messages are validated before updating device information. All fields must be present and have valid data types. Humidity and battery must be between 0 and 100. Temperature must be between -50 and 100.
 
 ### Alert Format
 
@@ -330,4 +330,4 @@ The application should stop its MQTT loop, disconnect from the broker, close ope
 - MQTT QoS 1 support.
 - MQTT authentication and TLS.
 - More comprehensive automated integration tests.
-- Configurable device inactivity detection.
+- Configurable device inactivity detection, valid temperature range.

@@ -65,7 +65,11 @@ int config_load(Config *config, const char *path)
 		char *separator = strchr(entry, '=');
 
 		if (!separator)
-			continue;
+		{
+			fprintf(stderr, "Missing '=' symbol\n");
+			fclose(file);
+			return 1;
+		}
 
 		*separator = '\0';
 
@@ -73,25 +77,85 @@ int config_load(Config *config, const char *path)
 		char *value = trim(separator + 1);
 
 		if (strcmp(name, "host") == 0)
+		{
+			if (strlen(value) > HOST_MAX_LENGTH)
+			{
+				fprintf(stderr, "Host name is too long\n");
+				fclose(file);
+				return 1;
+			}
+
 			snprintf(config->host, sizeof(config->host), "%s", value);
+		}
+		else if (strcmp(name, "port") == 0)
+		{
+			char *endptr;
+			int port = strtol(value, &endptr, 10);
 
-		if (strcmp(name, "port") == 0)
-			config->port = atoi(value);
+			if (endptr == value || *endptr != '\0')
+			{
+				fprintf(stderr, "Port should be a number\n");
+				fclose(file);
+				return 1;
+			}
 
-		if (strcmp(name, "output_file") == 0)
+			config->port = port;
+		}
+		else if (strcmp(name, "output_file") == 0)
+		{
+			if (strlen(value) > OUTPUT_MAX_LENGTH)
+			{
+				fprintf(stderr, "Output file name is too long\n");
+				fclose(file);
+				return 1;
+			}
+
 			snprintf(config->output_file, sizeof(config->output_file), "%s", value);
+		}
+		else if (strcmp(name, "high_temperature_threshold") == 0)
+		{
+			char *endptr;
+			double temperature = strtod(value, &endptr);
 
-		if (strcmp(name, "high_temperature_threshold") == 0)
-			config->high_temperature_threshold = atof(value);
+			if (endptr == value || *endptr != '\0')
+			{
+				fprintf(stderr, "Temperature threshold should be a number\n");
+				fclose(file);
+				return 1;
+			}
 
-		if (strcmp(name, "high_humidity_threshold") == 0)
-			config->high_humidity_threshold = atof(value);
+			config->high_temperature_threshold = temperature;
+		}
+		else if (strcmp(name, "high_humidity_threshold") == 0)
+		{
+			char *endptr;
+			double humidity = strtod(value, &endptr);
 
-		if (strcmp(name, "low_battery_threshold") == 0)
-			config->low_battery_threshold = atoi(value);
+			if (endptr == value || *endptr != '\0')
+			{
+				fprintf(stderr, "Humidity threshold should be a number\n");
+				fclose(file);
+				return 1;
+			}
+
+			config->high_humidity_threshold = humidity;
+		}
+		else if (strcmp(name, "low_battery_threshold") == 0)
+		{
+			char *endptr;
+			int battery = strtol(value, &endptr, 10);
+
+			if (endptr == value || *endptr != '\0')
+			{
+				fprintf(stderr, "Battery threshold should be a number\n");
+				fclose(file);
+				return 1;
+			}
+
+			config->low_battery_threshold = battery;
+		}
 	}
 
 	fclose(file);
-
 	return 0;
 }

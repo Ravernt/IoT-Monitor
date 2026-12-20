@@ -6,23 +6,33 @@
 #include "devices.h"
 #include "output.h"
 
-DeviceContainer *devices_create_container(int startCapacity)
+#define MAX_PAYLOAD_LEN 1024
+#define DEVICE_ACTIVE_TIMEOUT 10
+
+DeviceContainer *devices_create_container(int start_capacity)
 {
+	if (start_capacity < 0)
+		return NULL;
+
 	DeviceContainer *container = malloc(sizeof(DeviceContainer));
 
 	if (container == NULL)
 		return NULL;
 
-	container->devices = malloc(startCapacity * sizeof(Device));
-
-	if (container->devices == NULL)
-	{
-		free(container);
-		return NULL;
-	}
-
-	container->capacity = startCapacity;
+	container->capacity = start_capacity;
 	container->count = 0;
+	container->devices = NULL;
+
+	if (start_capacity > 0)
+	{
+		container->devices = malloc(start_capacity * sizeof(Device));
+
+		if (container->devices == NULL)
+		{
+			free(container);
+			return NULL;
+		}
+	}
 
 	return container;
 }
@@ -37,14 +47,25 @@ Device *devices_create(DeviceContainer *container, char *id)
 {
 	if (container->capacity <= container->count)
 	{
-		int new_capacity = container->capacity + 1;
+		int new_capacity = container->capacity == 0 ? 4 : container->capacity * 2;
 
-		Device *temp = realloc(container->devices, new_capacity * sizeof(Device));
+		if (container->capacity == 0)
+		{
+			container->devices = malloc(new_capacity * sizeof(Device));
 
-		if (temp == NULL)
-			return NULL;
+			if (container->devices == NULL)
+				return NULL;
+		}
+		else
+		{
+			Device *temp = realloc(container->devices, new_capacity * sizeof(Device));
 
-		container->devices = temp;
+			if (temp == NULL)
+				return NULL;
+
+			container->devices = temp;
+		}
+
 		container->capacity = new_capacity;
 	}
 
@@ -67,22 +88,21 @@ Device *devices_find_or_create(DeviceContainer *container, char *id)
 
 void devices_print(Device *device, FILE *output)
 {
-	time_t currentTime = (time_t)device->timestamp;
-	struct tm *time = localtime(&currentTime);
+	struct tm *time_info = localtime(&device->timestamp);
 
-	if (time == NULL)
+	if (time_info == NULL)
 		return;
 
-	output_printf(output, "[%02d:%02d:%02d] Device: %s\n", time->tm_hour, time->tm_min, time->tm_sec, device->device_id);
+	output_printf(output, "[%02d:%02d:%02d] Device: %s\n", time_info->tm_hour, time_info->tm_min, time_info->tm_sec, device->device_id);
 	output_printf(output, "Temperature: %.1lf C\n", device->temperature);
 	output_printf(output, "Humidity:    %.1lf %%\n", device->humidity);
 	output_printf(output, "Battery:     %d %%\n", device->battery);
 	output_printf(output, "\n");
 }
 
-Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
+Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len, char *topic_device_id)
 {
-	if (data_ptr == NULL || data_len <= 0)
+	if (data_ptr == NULL || data_len <= 0 || data_len > MAX_PAYLOAD_LEN)
 		return NULL;
 
 	char *data = malloc(data_len + 1);
@@ -117,9 +137,22 @@ Device *devices_update(DeviceContainer *container, char *data_ptr, int data_len)
 	double temperature = jtemperature->valuedouble;
 	double humidity = jhumidity->valuedouble;
 	int battery = jbattery->valueint;
-	time_t timestamp = jtimestamp->valueint;
+	time_t timestamp = jtimestamp->valuedouble;
 
-	if (strcmp(device_id, "") == 0 || humidity < 0 || humidity > 100 || battery < 0 || battery > 100 || timestamp < 0)
+	if (strlen(device_id) > DEVICE_ID_MAX_LENGTH)
+	{
+		cJSON_Delete(json);
+		return NULL;
+	}
+
+	if (strcmp(device_id, topic_device_id) != 0)
+	{
+		cJSON_Delete(json);
+		return NULL;
+	}
+
+	if (strcmp(device_id, "") == 0 || temperature > 100 || temperature < -50 || humidity < 0 || humidity > 100 || battery < 0 ||
+		battery > 100 || timestamp < 0)
 	{
 		cJSON_Delete(json);
 		return NULL;
@@ -165,7 +198,7 @@ void devices_print_all(DeviceContainer *container, FILE *output)
 					  container->devices[i].temperature,
 					  container->devices[i].humidity,
 					  container->devices[i].battery,
-					  seconds < 10 ? "Active" : "Inactive",
+					  seconds < DEVICE_ACTIVE_TIMEOUT ? "Active" : "Inactive",
 					  seconds);
 	}
 	output_printf(output, "|--------------------------------------------------------------------------|\n");

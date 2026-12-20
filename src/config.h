@@ -4,11 +4,14 @@
 
 #define CONFIG_H
 
+#define HOST_MAX_LENGTH 128
+#define OUTPUT_MAX_LENGTH 128
+
 typedef struct
 {
-	char host[128];
+	char host[HOST_MAX_LENGTH];
 	int port;
-	char output_file[128];
+	char output_file[OUTPUT_MAX_LENGTH];
 
 	double high_temperature_threshold;
 	double high_humidity_threshold;

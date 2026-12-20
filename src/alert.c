@@ -7,10 +7,7 @@
 #include <string.h>
 #include "output.h"
 #include "config.h"
-
-#define HIGH_TEMPERATURE_THRESHOLD 30
-#define HIGH_HUMIDITY_THRESHOLD 80
-#define LOW_BATTERY_THRESHOLD 20
+#include "alert.h"
 
 typedef enum
 {
@@ -30,7 +27,7 @@ static const char *alarm_descriptions[] = {
 	"[WARNING] Device %s humidity is too high (%.2lf %%)\n",
 	"[WARNING] Device %s battery is low (%.0lf %%)\n"};
 
-void print_warning(FILE *output, int alarm, char *device_id, double value)
+void alert_print_warning(FILE *output, int alarm, char *device_id, double value)
 {
 	if (alarm < 0 || alarm >= ALARM_COUNT)
 		return;
@@ -38,7 +35,7 @@ void print_warning(FILE *output, int alarm, char *device_id, double value)
 	output_printf(output, alarm_descriptions[alarm], device_id, value);
 }
 
-void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value)
+void alert_publish(struct mosquitto *mosq, int alarm, char *device_id, double value, time_t timestamp)
 {
 	if (alarm < 0 || alarm >= ALARM_COUNT)
 		return;
@@ -76,8 +73,7 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 
 	cJSON_AddItemToObject(msg, "value", j_value);
 
-	time_t currentTime = time(NULL);
-	cJSON *j_time = cJSON_CreateNumber(currentTime);
+	cJSON *j_time = cJSON_CreateNumber(timestamp);
 	if (j_time == NULL)
 	{
 		cJSON_Delete(msg);
@@ -106,28 +102,31 @@ void send_alarm(struct mosquitto *mosq, int alarm, char *device_id, double value
 	free(string);
 }
 
-void detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device)
+void alert_detect_warnings(struct mosquitto *mosq, Config *config, FILE *output, Device *device)
 {
+	if (config == NULL || device == NULL || mosq == NULL)
+		return;
+
 	int warnings_detected = 0;
 
 	if (device->temperature > config->high_temperature_threshold)
 	{
-		print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
-		send_alarm(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+		alert_print_warning(output, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature);
+		alert_publish(mosq, ALARM_HIGH_TEMPERATURE, device->device_id, device->temperature, device->timestamp);
 		warnings_detected++;
 	}
 
 	if (device->humidity > config->high_humidity_threshold)
 	{
-		print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
-		send_alarm(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+		alert_print_warning(output, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity);
+		alert_publish(mosq, ALARM_HIGH_HUMIDITY, device->device_id, device->humidity, device->timestamp);
 		warnings_detected++;
 	}
 
 	if (device->battery < config->low_battery_threshold)
 	{
-		print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
-		send_alarm(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery);
+		alert_print_warning(output, ALARM_LOW_BATTERY, device->device_id, device->battery);
+		alert_publish(mosq, ALARM_LOW_BATTERY, device->device_id, device->battery, device->timestamp);
 		warnings_detected++;
 	}
 
