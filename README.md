@@ -7,6 +7,8 @@ IoT Monitor is a command-line application written in C that monitors multiple si
 
 It connects to a Mosquitto broker, receives and processes JSON telemetry messages using cJSON, maintains device information, detects abnormal sensor values, and publishes MQTT alerts.
 
+In addition, the application generates a device summary every 10 seconds and checks whether devices are active. A device is considered active if it has sent a message within the last 20 seconds.
+
 ## Features
 
 - Asynchronous MQTT communication using libmosquitto.
@@ -24,11 +26,11 @@ It connects to a Mosquitto broker, receives and processes JSON telemetry message
 
 ```text
 IoT-Monitor/
+├── Unity/               # Unity testing framework
 ├── config/              # Configuration file
 ├── simulator/           # Python MQTT simulator
 ├── src/                 # C source and header files
 ├── tests/               # Unit tests
-├── Unity/               # Unity testing framework
 ├── screenshots/         # Test screenshots
 ├── Makefile
 ├── README.md
@@ -43,6 +45,14 @@ IoT-Monitor/
 - libmosquitto-dev
 - libcjson-dev
 - Python 3 (for the simulator)
+- paho-mqtt (for the simulator)
+
+Install commands (for Ubuntu):
+
+```bash
+sudo apt update
+sudo apt install -y gcc make libc6-dev mosquitto mosquitto-clients libmosquitto-dev libcjson-dev python3 python3-pip python3-venv
+```
 
 ## Installation and Building
 
@@ -174,14 +184,14 @@ A device summary is displayed every 10 seconds, including its activity status an
 | Battery < 20% | `LOW_BATTERY` |
 
 When a threshold is reached, the application displays a warning and publishes an MQTT alert.
-Thresholds can be changed in the `iot_monitor.conf` file.
+Thresholds can be changed in the `config/iot_monitor.conf` file.
 
 ## Running
 
 Start the Mosquitto broker:
 
 ```bash
-sudo service mosquitto start
+sudo systemctl enable --now mosquitto
 ```
 
 Start the C application:
@@ -190,11 +200,21 @@ Start the C application:
 ./builds/iot_monitor
 ```
 
-Start the Python simulator in another terminal:
+Create virtual environment in another terminal:
 
 ```bash
-python3 simulator/mqtt_simulator.py
+cd simulator
+python3 -m venv .venv
+source .venv/bin/activate
+pip install "paho-mqtt>=2.0"
 ```
+
+Start the Python simulator:
+```bash
+python3 mqtt-simulator.py
+```
+
+Application should start receiving sensor messages
 
 ## Testing
 
@@ -204,16 +224,17 @@ Tests were performed using WSL2 Ubuntu, Mosquitto and Python simulator. MQTT mes
 
 The project uses the Unity testing framework to test JSON parsing and telemetry validation.
 
-Unit test can be run with:
+Unit tests can be run with:
 
 ```bash
 make tests
 ```
 
-The 11 declared test cases cover:
+The 14 declared test cases cover:
 
 - Valid, empty, incomplete, and malformed JSON.
 - Invalid data types and empty device IDs.
+- Invalid temperature values.
 - Negative and out-of-range humidity and battery values.
 - Negative timestamps.
 
@@ -227,6 +248,8 @@ The following scenarios demonstrate the application's main functionality and err
 ./builds/iot_monitor
 ```
 
+Result:
+   
 ![MQTT broker connection](screenshots/connection.PNG)
 
 **2. Receiving telemetry from multiple devices**
@@ -235,14 +258,24 @@ Publish telemetry from two devices:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":15.5,\"humidity\":50,\"battery\":85,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":15.5, \
+\"humidity\":50, \
+\"battery\":85, \
+\"timestamp\":$(date +%s)}"
 ```
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_02/telemetry \
--m "{\"device_id\":\"sensor_02\",\"temperature\":20.5,\"humidity\":32,\"battery\":65,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_02\", \
+\"temperature\":20.5, \
+\"humidity\":32, \
+\"battery\":65, \
+\"timestamp\":$(date +%s)}"
 ```
 
+Result:
+   
 ![Multiple device monitoring](screenshots/multiple-devices.PNG)
 
 **3. Detecting abnormal sensor values**
@@ -251,23 +284,37 @@ High temperature:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":40,\"humidity\":32,\"battery\":65,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":40, \
+\"humidity\":32, \
+\"battery\":65, \
+\"timestamp\":$(date +%s)}"
 ```
 
 High humidity:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":20.5,\"humidity\":85,\"battery\":65,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":20.5, \
+\"humidity\":85, \
+\"battery\":65, \
+\"timestamp\":$(date +%s)}"
 ```
 
 Low battery:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":20.5,\"humidity\":50,\"battery\":5,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":20.5, \
+\"humidity\":50, \
+\"battery\":5, \
+\"timestamp\":$(date +%s)}"
 ```
 
+Result:
+   
 ![Alert detection](screenshots/warnings.PNG)
 
 **4. Publishing MQTT alert messages**
@@ -282,9 +329,15 @@ Publish telemetry that triggers an alert:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":35,\"humidity\":50,\"battery\":85,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":35, \
+\"humidity\":50, \
+\"battery\":85, \
+\"timestamp\":$(date +%s)}"
 ```
 
+Result:
+   
 ![MQTT alert publishing](screenshots/published-alert.PNG)
 
 **5. Handling malformed JSON messages**
@@ -299,9 +352,14 @@ Publish telemetry containing an invalid data type:
 
 ```bash
 mosquitto_pub -h localhost -t iot/devices/sensor_01/telemetry \
--m "{\"device_id\":\"sensor_01\",\"temperature\":\"aaa\",\"humidity\":50,\"battery\":85,\"timestamp\":$(date +%s)}"
+-m "{\"device_id\":\"sensor_01\", \
+\"temperature\":\"aaa\", \
+\"humidity\":50, \
+\"battery\":85, \
+\"timestamp\":$(date +%s)}"
 ```
 
+Result:
 Invalid or incomplete messages are ignored without crashing the application.
 
 **6. Handling broker disconnection and reconnection**
@@ -309,11 +367,13 @@ Invalid or incomplete messages are ignored without crashing the application.
 Restart the broker while the C application is running:
 
 ```bash
-sudo service mosquitto restart
+sudo systemctl restart mosquitto
 ```
 
 The application should attempt to reconnect and resume telemetry reception.
 
+Result:
+   
 ![MQTT broker reconnection](screenshots/reconnect.PNG)
 
 **7. Graceful shutdown using Ctrl+C**
@@ -322,12 +382,14 @@ Press `Ctrl+C` while the application is running.
 
 The application should stop its MQTT loop, disconnect from the broker, close open files, and release allocated resources.
 
+Result:
+
 ![Graceful application shutdown](screenshots/shutdown.PNG)
 
 ## Limitations and Possible Improvements
 
 - Persistent device information.
 - MQTT QoS 1 support.
-- MQTT authentication and TLS.
+- MQTT authentication and TLS encryption.
 - More comprehensive automated integration tests.
-- Configurable device inactivity detection, valid temperature range.
+- Configurable device inactivity timout and valid sensor value ranges.

@@ -3,7 +3,7 @@
 #include <string.h>
 #include "unity.h"
 
-static DeviceContainer *container;
+DeviceContainer *container = NULL;
 
 void setUp(void)
 {
@@ -22,7 +22,10 @@ void test_parsing_missing_data();
 void test_parsing_invalid_data_type();
 void test_parsing_invalid_json_syntax();
 void test_parsing_empty_device_id();
+void test_parsing_id_not_match_topic_id();
 
+void test_telemetry_too_high_temperature();
+void test_telemetry_too_low_temperature();
 void test_telemetry_negative_humidity();
 void test_telemetry_above_100_humidity();
 void test_telemetry_negative_battery();
@@ -39,7 +42,10 @@ int main()
 	RUN_TEST(test_parsing_invalid_data_type);
 	RUN_TEST(test_parsing_invalid_json_syntax);
 	RUN_TEST(test_parsing_empty_device_id);
+	RUN_TEST(test_parsing_id_not_match_topic_id);
 
+	RUN_TEST(test_telemetry_too_high_temperature);
+	RUN_TEST(test_telemetry_too_low_temperature);
 	RUN_TEST(test_telemetry_negative_humidity);
 	RUN_TEST(test_telemetry_above_100_humidity);
 	RUN_TEST(test_telemetry_negative_battery);

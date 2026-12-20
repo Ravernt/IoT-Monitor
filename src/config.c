@@ -92,9 +92,9 @@ int config_load(Config *config, const char *path)
 			char *endptr;
 			int port = strtol(value, &endptr, 10);
 
-			if (endptr == value || *endptr != '\0')
+			if (endptr == value || *endptr != '\0' || port < 1 || port > 65535)
 			{
-				fprintf(stderr, "Port should be a number\n");
+				fprintf(stderr, "Invalid MQTT port\n");
 				fclose(file);
 				return 1;
 			}

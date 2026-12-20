@@ -3,4 +3,5 @@ builds/
 unused/
 instructions/
 logs/
+venv/
 *.tmp
